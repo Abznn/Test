@@ -1,0 +1,27 @@
+// Spielt mit Playwright zufällig über die Oberfläche: node tests/robo.js [Millisekunden] [Nummer]. Uhr läuft 12-fach.
+const { chromium } = require('playwright'); const ms = +(process.argv[2] || 40000), nur = process.argv[3];
+const TEXT = ['Ich bin Olga, eine menschliche Barbarin mit roten Zöpfen und Axt', 'Tibor, ein alter gnomischer Magier mit weißem Bart und Brille', 'Ich heiße Senna, eine Tiefling-Hexenmeisterin mit lila Haut', 'Pip, Halblings-Schurke, klein, frech, Sommersprossen', 'Bruder Anselm, ein Mensch, Kleriker mit Glatze', 'Farun, ein Waldelf, Druide mit grünem Haar', 'Kava, drachenblütige Zauberin mit roten Schuppen', 'Horka, Orkin, Mönchin'];
+(async () => {
+  const b = await chromium.launch(), P = [], fehler = new Set();
+  TEXT.forEach((t, i) => { if (nur != null && +nur !== i) return; P.push((async () => {
+    const c = await b.newContext({ viewport: i % 2 ? { width: 390, height: 844 } : { width: 1280, height: 800 }, reducedMotion: 'reduce', hasTouch: !!(i % 2) }), p = await c.newPage(), z = { klick: 0, kampf: 0, tot: 0 };
+    p.on('console', m => { if (m.type() === 'error') fehler.add(i + ' ' + m.text().slice(0, 500)); }); p.on('pageerror', e => fehler.add(i + ' ' + e.stack.slice(0, 500)));
+    await p.addInitScript(() => { const s = window.setTimeout; window.setTimeout = (f, t, ...a) => s(f, (t || 0) / 12, ...a); });
+    await p.goto('file://' + require('path').join(__dirname, '..', 'index.html') + ''); await p.fill('#wer', t); await p.waitForTimeout(80); await p.click('#schaffen'); await p.waitForSelector('#bogen:not([hidden])'); if (i % 3 === 0) { await p.fill('#aendern', 'Mach die Haare schwarz und gib mir eine Augenklappe'); await p.click('[data-form=aendern] .kn'); await p.waitForTimeout(200); } await p.locator('[data-form=betreten] .haupt').click(); await p.waitForTimeout(700);
+    const ende = Date.now() + ms; let still = 0, letzte = '';
+    while (Date.now() < ende) {
+      const r = await p.evaluate(({ W }) => { const A = KB.App, S = A.S, h = S.h, R = n => Math.floor(Math.random() * n), da = s => [...document.querySelectorAll(s)].filter(e => e.offsetParent !== null && !e.disabled); if (!h) return 'start';
+        const brei = document.documentElement.scrollWidth > innerWidth + 1 ? ' BREIT' : ''; if (brei) console.error('zu breit ' + document.documentElement.scrollWidth); if (/undefined|NaN|\[object/.test(document.body.innerText)) console.error('undefined im Text: ' + document.body.innerText.match(/.{0,60}(undefined|NaN|\[object).{0,40}/)[0]);
+        if (h.status === 'gefallen') return 'tot'; if (Math.random() < 0.06) { const t = da('.reiter button[role=tab]'); if (t.length) { t[R(t.length)].click(); return 'tab'; } }
+        if (h.kampf) { const f = da('.frage button'); if (f.length) { f[R(f.length)].click(); return 'frage'; } const o = da('#pult button'); if (!o.length) return 'wart'; if (Math.random() < 0.12) { const e = document.querySelector('#eingabe'); if (e.offsetParent) { e.value = ['Ich greife den nächsten Gegner an', 'Ich gehe auf ihn zu', 'Ich werfe ihm Sand in die Augen', 'Zug beenden', 'Ich trinke einen Heiltrank'][R(5)]; document.querySelector('#senden').click(); return 'ktext'; } } let l = o; const ak = o.filter(e => e.matches('.akt button')); if (ak.length && Math.random() < 0.72) l = ak; const e = l[R(l.length)], n = e.dataset.tun + ':' + (e.dataset.w || ''); e.click(); return n; }
+        const o = da('#pult button').filter(e => !['abbrechen'].includes(e.dataset.tun)); if (o.length && Math.random() < 0.7) { const e = o[R(o.length)]; const n = e.dataset.tun; e.click(); return n; }
+        const e = document.querySelector('#eingabe'); if (e.offsetParent && !document.querySelector('#senden').disabled) { e.value = W[R(W.length)]; document.querySelector('#senden').click(); return 'text'; } return 'wart'; }, { W: ['Ich gehe tiefer hinein', 'Ich untersuche den Raum', 'Ich ruhe mich aus', 'Ich greife an!', 'Ich spreche mit den Leuten', 'Ich schleiche weiter', 'Ich gehe weiter', 'Ich reise zur Ruine'] });
+      z.klick++; if (r === 'tot') { z.tot = 1; break; } const st = await p.evaluate(() => { const h = KB.App.S.h; return h ? [h.log.length, h.kampf ? h.kampf.log.length + '/' + h.kampf.runde + h.kampf.am + (h.kampf.frage ? 'f' : '') : '', h.stufe].join('|') : ''; }); still = st === letzte ? still + 1 : 0; letzte = st; if (still > 400) { console.log(i, 'HÄNGT?', r, st); await p.screenshot({ path: require('os').tmpdir() + '/kartenblau-hang' + i + '.png' }); break; } await p.waitForTimeout(12);
+    }
+    await p.waitForTimeout(300); console.log(i, JSON.stringify(z), await p.evaluate(() => { const S = KB.App.S, h = S.h; return `Stufe ${h.stufe} ${h.klasse} TP ${h.tp} EP ${h.ep} Tag ${h.tag} Räume ${Object.values(S.orte).map(o => o.raeume.length)} ${h.status}`; }));
+    // Neu laden: Stand muss da sein
+    const vor = await p.evaluate(() => JSON.stringify([KB.App.S.h.log.length, KB.App.S.h.tp, KB.App.S.h.ep])); await p.reload(); await p.waitForTimeout(200); const id = await p.evaluate(() => Object.keys(KB.App.S.helden)[0]), nach = await p.evaluate(i => { const h = KB.App.S.helden[i]; return JSON.stringify([h.log.length, h.tp, h.ep]); }, id); if (vor !== nach) console.log(i, 'Stand weicht ab', vor, nach); await p.click(`[data-tun=spielen],[data-tun=ansehen]`); await p.waitForTimeout(400);
+    await c.close();
+  })().catch(e => console.log(i, 'ABBRUCH', e.message.slice(0, 600)))); });
+  await Promise.all(P); await b.close(); console.log('Fehler:', fehler.size); for (const f of fehler) console.log(f);
+})();

@@ -1,8 +1,8 @@
 {
-  "name": "krumme-laterne",
-  "version": "1.0.0",
+  "name": "kartenblau",
+  "version": "2.0.0",
   "private": true,
-  "description": "Die Krumme Laterne: Pen-and-Paper-Simulator im Browser",
+  "description": "Kartenblau: Pen & Paper für eine Person, im Browser",
   "scripts": {
     "test": "node --test tests/*.test.js",
     "start": "python3 -m http.server 8080"

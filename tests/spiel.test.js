@@ -1,115 +1,43 @@
-const test = require('node:test'), assert = require('node:assert/strict');
-const KL = require('./load.js'), R = KL.rules, D = KL.data, GM = KL.gm, A = KL.adventures;
-const party = n => D.fertige.slice(0, n).map(o => R.newHero(o));
+// Spielablauf ohne Oberfläche: Regeln, Prüfung der Antworten und ganze Abenteuer mit der einfachen Spielleitung.
+const test = require('node:test'), assert = require('node:assert');
+const KB = require('./lade')('kern', 'daten', 'monster', 'regeln', 'kampf', 'karte', 'portrait', 'lesen', 'spielleiter', 'spiel', 'ersatz'), { D, R, C, SL, Spiel, Ersatz, Lesen } = KB;
+const held = (o) => { const h = R.erschaffe({ name: 'Mira', volk: 'mensch', klasse: 'kaempfer', ...(o || {}) }); Object.assign(h, { log: [], aufgaben: [], tag: 1, stunde: 9, vorschlaege: [] }); return h; };
+const kaempfe = S => { const h = S.h, Z = { K: h.kampf, h, auto: 1 }; let n = 0; while (!h.kampf.ende && n++ < 5000) { if (h.kampf.frage) { C.antwort(Z, C.autoAntwort(Z)); continue; } if (C.schritt(Z)) continue; if (!h.kampf.ende && !h.kampf.frage && !h.kampf.schlange.length && C.amZug(Z).held) C.auto(Z); } assert.ok(n < 5000, 'Kampf endet nicht'); };
+const zahlen = o => { for (const k of ['tp', 'ep', 'gold', 'stufe']) assert.ok(Number.isFinite(o[k]) && o[k] >= 0, k + '=' + o[k]); };
 
-function fight(seed, n, level, foes) {
-  const g = { s: seed }, heroes = party(n), inv = [{ ...D.items.trank, n: 2 }];
-  for (const h of heroes) { while (h.level < level) R.gainEp(h, 60 * h.level); 
-    while (h.punkte) R.applyLevel(h, 'ability', R.levelChoices(h).abilities[0]) || R.applyLevel(h, 'attr', D.klassen[h.klasse].haupt) || R.applyLevel(h, 'attr', 'zae');
-    R.rest(h, true);
-  }
-  const c = R.startCombat(g, heroes, R.scaleEnemies(foes, n, level));
-  for (let i = 0; i < 400 && !R.outcome(c); i++) {
-    const u = R.current(c);
-    if (u.side === 'gegner') { R.enemyAct(g, c); continue; }
-    const h = heroes.find(x => x.id === u.id), act = R.autoAct(c, h, inv);
-    if (act.typ === 'trank') act.item = R.takeItem(inv, act.item.name);
-    assert.ok(R.heroAct(g, c, h, act), 'Automatik wählt nur erlaubte Handlungen: ' + JSON.stringify(act));
-  }
-  return { res: R.outcome(c), c, heroes, g };
-}
-const winRate = (n, level, foes, runs = 300) => { let w = 0, tp = 0, rd = 0; for (let i = 0; i < runs; i++) { const f = fight(i * 97 + 5, n, level, foes); if (f.res === 'sieg') w++; const hs = R.side(f.c, 'held'); tp += hs.reduce((a, u) => a + u.hp, 0) / hs.reduce((a, u) => a + u.max, 0) / runs; rd += f.c.round / runs; } return [w / runs, tp, rd]; };
+test('jede Klasse und jedes Volk ergibt einen gültigen Bogen bis Stufe 10', () => {
+  for (const k in D.klassen) for (const v in D.voelker) { const h = held({ klasse: k, volk: v }); assert.ok(R.rk(h) >= 9 && R.mtp(h) >= 6, k + v); for (const z of [...h.zauber, ...h.tricks]) assert.ok(D.zauber[z], z); while (h.stufe < 10) R.steigeAuf(h); assert.ok(Object.values(h.attr).every(x => x <= 20)); assert.ok(R.angriffe(h).length); if (D.klassen[k].vz) assert.equal(h.zauber.length, D.klassen[k].vz[10], k); for (const x of R.vorraete(h)) assert.ok(x.max > 0 && x.frei === x.max, k + x.id); }
+});
+test('bekannte Werte stimmen mit dem Regelwerk überein', () => {
+  const k = held(); assert.deepEqual([k.attr.sta, R.mtp(k), R.rk(k), R.ueb(k)], [17, 12, 16, 2]); const m = held({ klasse: 'magier' }); assert.equal(R.zsg(m), 13); assert.deepEqual(R.plaetzeMax(m), [2]); while (m.stufe < 5) R.steigeAuf(m); assert.deepEqual(R.plaetzeMax(m), [4, 3, 2]); assert.equal(R.ueb(m), 3);
+  const x = held({ klasse: 'hexenmeister' }); while (x.stufe < 5) R.steigeAuf(x); assert.deepEqual(R.plaetzeMax(x), [0, 0, 2]); R.nimmPlatz(x, 3); R.kurzeRast(x); assert.equal(R.platzFuer(x, 1), 3); assert.equal(KB.monster.wolf.rk, 12); assert.equal(KB.monster.ogre.tp, 68);
+});
+test('Rasten geben zurück, was sie sollen', () => { const h = held({ klasse: 'kaempfer' }); h.tp = 1; R.nimm(h, 'schnaufen', 2); const r = R.kurzeRast(h); assert.ok(r.heil > 0 && h.tw === 1); assert.equal(R.frei(h, 'schnaufen'), 1); R.langeRast(h); assert.equal(h.tp, R.mtp(h)); assert.equal(h.tw, 0); });
+test('Ausrüstung: Schild und Zweihänder schließen sich aus, Rüstung braucht Übung', () => { const h = held(), s = h.ding.find(x => x.k === 'schild'), z = h.ding.find(x => x.k === 'zweihandschwert'), rk = R.rk(h); assert.equal(R.legeAn(h, s.i), ''); assert.equal(h.trag.haupt, undefined); assert.equal(R.rk(h), rk + 2 + (h.stil === 'verteidigung' ? 1 : 0)); R.legeAn(h, z.i); assert.equal(h.trag.neben, undefined); const m = held({ klasse: 'magier' }); R.gibDing(m, { n: 'Plattenpanzer' }); assert.match(R.legeAn(m, m.ding.find(x => x.k === 'plattenpanzer').i), /keine Übung/); });
 
-test('Würfelausdrücke', () => {
-  const g = { s: 1 };
-  for (let i = 0; i < 500; i++) { const r = R.roll(g, '2w6+3').total; assert.ok(r >= 5 && r <= 15); }
-  assert.equal(R.roll(g, '1d8-1+2d4').dice.length, 3);
-  for (const bad of ['', 'abc', '2d', '0d6', '99999d6', '2d6;alert(1)']) assert.equal(R.parseDice(bad), null, bad);
+test('Antworten der Spielleitung werden begrenzt und repariert', () => {
+  const s = SL.saeubere; assert.equal(SL.lies('Hier: ```json\n{"a":1,}\n``` fertig').a, 1); assert.equal(SL.lies('{"erzaehlung":"eins\nzwei"}').erzaehlung, 'eins\nzwei'); assert.equal(SL.halb('{"erzaehlung":"Es reg'), 'Es reg'); assert.equal(SL.halb('{"erzaehlung":"Sie sagt \\"ja\\" und\\'), 'Sie sagt "ja" und');
+  const z = s.zug({ erzaehlung: 'Text', gold: 1e9, ep: 99999, schaden: { wurf: '99d99' }, kampf: { gegner: [{ art: 'gibtsnicht' }, { art: 'Wolf', anzahl: 99 }] }, raum: { name: 'X', art: 'quatsch', merkmale: ['altar', 'laser'] }, vorschlaege: [1, 'b', 'c', 'd'], figuren: 'nein' });
+  assert.equal(z.gold, 5000); assert.equal(z.ep, 600); assert.equal(z.schaden, null); assert.deepEqual(z.kampf.gegner, [{ art: 'wolf', n: null, anzahl: 8 }]); assert.deepEqual([z.raum.art, z.raum.merkmale], ['raum', ['altar']]); assert.equal(z.vorschlaege.length, 3); assert.deepEqual(z.figuren, []); assert.equal(s.zug({}), null); assert.equal(s.zug(null), null); assert.equal(s.welt({ name: 'x' }), null);
+  const c = s.charakter({ name: 'A', volk: 'elf', klasse: 'magier', zug: { haar: 'regenbogen', extra: ['narbe', 'jetpack'] } }, { zug: { haar: 'rot' }, volk: 'zwerg' }); assert.deepEqual([c.volk, c.zug.haar, c.zug.extra], ['zwerg', 'rot', ['narbe']]);
 });
-test('gleicher Startwert, gleiche Würfe', () => {
-  const a = { s: 42 }, b = { s: 42 };
-  assert.deepEqual(Array.from({ length: 50 }, () => R.die(a, 20)), Array.from({ length: 50 }, () => R.die(b, 20)));
+test('Begegnungen werden an die Stufe angepasst', () => { const h = held(); for (const art in KB.monster) { const l = C.begegnung(h, [{ art, anzahl: 8 }], 0, 1); assert.ok(l.length >= 1 && l.length <= 6); assert.ok(l.reduce((s, g) => s + KB.monster[g.art].ep, 0) <= 100, art); } });
+test('Räume überlappen nicht, sind begehbar und passen in den Speicher', () => {
+  for (let v = 0; v < 25; v++) { const o = { id: 'o' + v, raeume: [], gaenge: [] }; let vor = null; for (let i = 0; i < 18; i++) { const r = KB.Karte.fuege(o, { name: 'R' + i, art: KB.wahl(D.raumArten), groesse: KB.wahl(['klein', 'mittel', 'gross']), richtung: KB.wahl(['nord', 'ost', 'Süden', 'links', '?']), merkmale: [KB.wahl(Object.keys(D.merkmale)), KB.wahl(Object.keys(D.merkmale))] }, vor); assert.ok(r.z.join('').split('.').length > 15, r.art); vor = KB.rnd() < 0.7 ? r.id : KB.wahl(o.raeume).id; } for (const a of o.raeume) for (const b of o.raeume) if (a !== b) assert.ok(!(a.x < b.x + b.b && b.x < a.x + a.b && a.y < b.y + b.h && b.y < a.y + a.h), 'Überlappung'); assert.equal(o.gaenge.length, 17); assert.ok(!/NaN|undefined/.test(KB.Karte.malOrt(o, { hier: vor }))); assert.ok(JSON.stringify(o).length < 60000); }
 });
-test('W20 ist gleichverteilt', () => {
-  const g = { s: 7 }, n = Array(21).fill(0); for (let i = 0; i < 40000; i++) n[R.die(g, 20)]++;
-  for (let i = 1; i <= 20; i++) assert.ok(Math.abs(n[i] - 2000) < 220, i + ': ' + n[i]);
-});
-test('angezeigte Chancen stimmen mit den Würfen überein', () => {
-  for (const adv of [false, true]) {
-    const g = { s: 3 }, o = R.odds(3, 13, adv), c = { ok: 0, preis: 0, fehl: 0 }, N = 40000;
-    for (let i = 0; i < N; i++) { const d = adv ? Math.max(R.die(g, 20), R.die(g, 20)) : R.die(g, 20), r = R.grade(d, 3, 13); c[r === 'krit' ? 'ok' : r === 'patzer' ? 'fehl' : r]++; }
-    for (const k in c) assert.ok(Math.abs(c[k] / N * 100 - o[k]) < 1.2, k);
-  }
-});
-test('Aufstieg vergibt Punkte und bucht die Wahl', () => {
-  const h = party(1)[0], hp = R.maxHp(h);
-  assert.equal(R.gainEp(h, 60 + 120), 2); assert.equal(h.level, 3); assert.ok(R.maxHp(h) > hp);
-  assert.ok(R.applyLevel(h, 'ability', 'luft')); assert.ok(!R.applyLevel(h, 'ability', 'luft')); assert.ok(R.applyLevel(h, 'attr', 'kra')); assert.ok(!R.applyLevel(h, 'attr', 'kra'));
-});
-test('Ausrüsten tauscht mit dem Rucksack', () => {
-  const h = party(1)[0], inv = []; R.addItem(inv, D.items.zweihaender);
-  assert.ok(R.equip(h, inv, 'Zweihänder')); assert.equal(h.gear.waffe.name, 'Zweihänder'); assert.deepEqual(inv.map(i => i.name), ['Langschwert']);
-});
-test('Nahkampf erreicht erst die vordere Reihe', () => {
-  const g = { s: 5 }, hs = party(3), c = R.startCombat(g, hs, R.scaleEnemies(['raeuber', 'schuetze'], 3, 1));
-  const ids = R.validTargets(c, hs[0], { typ: 'angriff' }); assert.deepEqual(ids.map(i => c.units[i].row), ['vorn']);
-  assert.equal(R.validTargets(c, hs[1], { typ: 'angriff' }).length, 2);
-});
-test('Balance: Kämpfe des Abenteuers sind fordernd, aber gewinnbar', () => {
-  const rows = [];
-  for (const [name, foes, lv] of [['Knechte', ['raeuber', 'raeuber'], 1], ['Damm', ['moorleiche', 'moorleiche', 'moorleiche'], 1], ['Lichter', ['irrlicht', 'irrlicht', 'irrlicht'], 1], ['Schiff', ['skelett', 'skelett', 'skelett', 'skelett'], 1], ['Ilse', ['ilse', 'moorleiche', 'moorleiche'], 2]])
-    for (const n of [1, 2, 3]) rows.push([name, n, ...winRate(n, lv, foes)]);
-  for (const b of ['hexe', 'oger', 'golem', 'hauptmann', 'wyrm']) for (const lv of b === 'wyrm' ? [3, 6] : [1, 3, 6]) rows.push([b + ' St. ' + lv, 3, ...winRate(3, lv, [b, 'wolf', 'raeuber'])]);
-  console.log(rows.map(r => `${r[0]} x${r[1]}: ${(r[2] * 100).toFixed(0)} % Siege, ${(r[3] * 100).toFixed(0)} % TP übrig, ${r[4].toFixed(1)} Runden`).join('\n'));
-  for (const [name, n, w] of rows) assert.ok(w >= (n === 1 ? .5 : .6), `${name} mit ${n}: ${w}`);
-});
-function checkAdventure(a) {
-  const seen = new Set(), todo = [a.start, 'niederlage'];
-  const go = z => { if (z) { assert.ok(a.szenen[z], 'Ziel fehlt: ' + z); todo.push(z); } };
-  const eff = (e, wo) => { if (!e) return; go(e.z); if (e.item) assert.ok(D.items[e.item], wo + e.item); if (e.kampf) { go(e.kampf.sieg); go(e.kampf.flucht); assert.ok(e.kampf.sieg); e.kampf.gegner.forEach(x => assert.ok(D.bestiarium[x], x)); } };
-  while (todo.length) {
-    const id = todo.pop(); if (seen.has(id)) continue; seen.add(id);
-    const s = a.szenen[id]; assert.ok(D.kulissen.includes(s.kulisse), s.kulisse); eff(s.eff, id);
-    if (s.ende) { assert.ok(s.fazit && s.lohn); if (s.lohn.item) assert.ok(D.items[s.lohn.item]); continue; }
-    for (const o of s.opt) {
-      eff(o.eff, id); eff(o.ok, id); eff(o.pr, id); eff(o.fe, id); go(o.z);
-      if (o.p) { assert.ok(D.skills[o.p[0]], o.p[0]); assert.ok(o.ok && o.fe, id + ': ' + o.t); }
+test('ganze Abenteuer laufen durch, die Welt merkt sich Heldinnen und Orte', () => {
+  let siege = 0, tode = 0; for (let lauf = 0; lauf < 25; lauf++) {
+    const S = Spiel.leer(); for (let nr = 0; nr < 2; nr++) {
+      const l = Lesen.figur(KB.wahl(['Ich heiße Mira, eine Elfe und Magierin', 'Ein Ork, Barbar', 'Zwergin, Klerikerin', 'Schurke, Halbling'])), c = Ersatz.charakter(l), h = held({ ...c }); S.helden[h.id] = h; S.h = h; let aus;
+      if (!S.welt) { Spiel.gruende(S, Ersatz.welt(h)); } else Spiel.wendeAn(S, Ersatz.zug(S, { art: 'ankunft' }));
+      for (let i = 0; i < 70 && h.status === 'lebt'; i++) {
+        if (h.offen) { const p = h.offen, w = R.probe(h, p); h.offen = null; aus = Spiel.wendeAn(S, Ersatz.zug(S, { art: 'wurf', t: 'x', wurf: w })); } else aus = Spiel.wendeAn(S, Ersatz.zug(S, { art: 'tat', t: KB.wahl(h.vorschlaege.length ? h.vorschlaege : ['Ich sehe mich um']) }));
+        if (aus.kampf) { assert.ok(Spiel.kampf(S, aus.kampf)); JSON.parse(JSON.stringify(h.kampf)); kaempfe(S); const b = Spiel.kampfEnde(S); if (b.ende === 'sieg') siege++; if (b.ende === 'gefallen' || b.ende === 'tot') { tode++; if (KB.rnd() < 0.3) { Spiel.stirb(S); break; } h.tp = 1; Spiel.wendeAn(S, Ersatz.zug(S, { art: 'erwachen' })); } else Spiel.wendeAn(S, Ersatz.zug(S, { art: 'kampf', t: b.text })); }
+        while (R.bereitFuerStufe(h)) R.steigeAuf(h); zahlen(h); assert.ok(S.orte[h.ort], 'Ort fehlt'); assert.ok(S.orte[h.ort].raeume.some(r => r.id === h.raum), 'Raum fehlt'); assert.ok(h.log.length <= 90);
+      }
+      const L = SL.lagebild(S, 'Hallo'); assert.ok(L.length < 26000, 'Lagebild ' + L.length); assert.ok(!/undefined|NaN|\[object/.test(L), L.match(/.{40}(undefined|NaN|\[object).{40}/)); if (nr) assert.match(L, /FRÜHERE HELDINNEN/);
     }
-    assert.ok(s.opt.some(o => !o.wenn && !o.gold && (o.z || (o.eff && (o.eff.z || o.eff.kampf)) || (o.p && (o.ok.z || o.ok.kampf) && (o.fe.z || o.fe.kampf)))), 'Sackgasse in ' + id);
+    assert.equal(Object.keys(S.helden).length, 2); for (const o of Object.values(S.orte)) assert.ok(JSON.stringify(o).length < 120000);
   }
-  return seen;
-}
-test('Die Glocke: alle Szenen erreichbar, keine Sackgassen', () => {
-  const seen = checkAdventure(A.glocke); assert.deepEqual(Object.keys(A.glocke.szenen).filter(k => !seen.has(k)), []);
-});
-test('500 Streifzüge sind spielbar und bleiben speicherbar', () => {
-  for (let i = 0; i < 500; i++) { const a = A.streifzug({ s: i }, 1 + i % 8); checkAdventure(a); assert.deepEqual(JSON.parse(JSON.stringify(a)), a); }
-});
-test('Spielleitung: Vorschläge werden begrenzt', () => {
-  const p = party(3), t = GM.cleanTurn({ text: 'Hallo', optionen: [{ text: 'Los', fertigkeit: 'Schleichen', sg: 99 }, { text: '' }], effekte: { gold: 99999, ep: 5000, schaden: [{ held: 'Runa', wurf: '50d100' }, { held: 'Niemand', wurf: '1d6' }], gegenstaende: [{ name: 'Weltenspalter', typ: 'waffe', wuerfel: '9d12', bonus: 50 }] }, gegner: [{ art: 'wyrm' }, { art: 'wyrm' }, { art: 'einhorn' }], kulisse: 'mond' }, { party: p, stufe: 1, grade: 'ok' });
-  assert.deepEqual(t.optionen, [{ t: 'Los', skill: 'schleichen', sg: 22 }]); assert.equal(t.gold, 40); assert.equal(t.ep, 25);
-  assert.deepEqual(t.schaden, [{ held: 'h1', wurf: '1d6' }]); assert.equal(t.gegenstaende[0].bonus, 2); assert.equal(t.gegenstaende[0].die, '1d8');
-  assert.equal(t.gegner.length, 1); assert.equal(t.kulisse, null);
-});
-test('Spielleitung: ein Fehlschlag bringt keine Beute', () => {
-  const t = GM.cleanTurn({ text: 'x', effekte: { gold: 50, vorteil: true, gegenstaende: [{ name: 'Ring' }], heilung: [{ held: 'alle', wurf: '1d6' }] } }, { party: party(1), grade: 'fehl' });
-  assert.equal(t.gold, 0); assert.equal(t.vorteil, false); assert.deepEqual(t.gegenstaende, []); assert.deepEqual(t.heilung, []);
-});
-test('Antworten lesen, auch halbe und unsaubere', () => {
-  assert.equal(GM.partialText('{"text":"Es ist \\"still\\".\\nDann'), 'Es ist "still".\nDann');
-  assert.equal(GM.partialText('Thinking...'), '');
-  assert.deepEqual(GM.parseJson('```json\n{"a":[1,2,],}\n```'), { a: [1, 2] }); assert.equal(GM.parseJson('nichts'), null);
-});
-test('Deutung freier Eingaben ohne Claude', () => {
-  const t = { 'Ich klettere die Mauer hoch': 'athletik', 'Ich schleiche mich an': 'schleichen', 'ich lüge ihn an': 'taeuschen', 'Ich rede mit dem Vogt': 'ueberzeugen', 'Ich knacke das Schloss': 'finger', 'Ich durchsuche den Raum': 'wahrnehmung', 'Ich verbinde die Wunde': 'heilkunde' };
-  for (const k in t) assert.equal(GM.guess(k).skill, t[k], k);
-  assert.equal(GM.guess('Ich werfe ihm Sand in die Augen').wirkung, 'betaeubt');
-  const o = A.glocke.szenen.ankunft.opt.map(x => x.t);
-  assert.equal(GM.matchOption('Ich klopfe beim Vogt an', o), 2); assert.equal(GM.matchOption('Ich tanze', o), -1);
-});
-test('Zeichnungen entstehen für alle Varianten', () => {
-  const h = party(1)[0];
-  for (const volk in D.voelker) for (const klasse of [...Object.keys(D.klassen), 'eigen']) for (let haar = 0; haar < 7; haar++) for (let bart = 0; bart < 4; bart++) assert.ok(!/undefined|NaN/.test(KL.art.portrait({ ...h, volk, klasse, look: { haut: 3, haar, bart, farbe: 1, augen: 1 } })));
-  for (const m in D.bestiarium) assert.ok(!/undefined|NaN/.test(KL.art.monster(m)));
-  for (const k of D.kulissen) assert.ok(!/undefined|NaN/.test(KL.art.landscape(k, 4)), k);
+  assert.ok(siege > 30, 'Siege ' + siege); console.log(`# Siege ${siege}, Niederlagen ${tode}`);
 });

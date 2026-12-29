@@ -1,33 +1,49 @@
-# Die Krumme Laterne
+# Kartenblau
 
-Ein Pen-and-Paper-Simulator im Browser, auf Deutsch. Vorbild ist Old Greg's Tavern. Taverne, Welt, Figuren und Regeln sind eigenständig.
+Pen & Paper für eine Person, im Browser. Du schreibst, wer du bist, und die Spielleitung erfindet die Welt dazu.
 
-## Was anders ist als beim Vorbild
+## So spielt es sich
 
-| Vorbild | Hier |
-| --- | --- |
-| Bezahlung pro Runde | Keine. Abenteuerbuch und Streifzüge laufen komplett ohne KI |
-| Lockere Regeln, KI entscheidet | Würfel, Schaden, Gold und Beute rechnet der Code. Die KI schlägt vor, Grenzen prüft `js/gm.js` |
-| Schwierigkeit sichtbar | Dazu die genaue Erfolgschance, die Aufschlüsselung und die Wahl, doch nicht zu würfeln |
-| Kampf als Text | Rundenkampf mit Reihen, Fähigkeiten, Zuständen und angekündigten Gegnerzügen. Freie Ideen bleiben möglich |
-| Gedächtnis im Hintergrund | Chronik zum Lesen, Ändern und Löschen |
+1. **Wer bist du?** Name, Volk, Klasse, Aussehen, Vergangenheit: alles als freier Text. Das Porträt entsteht beim Tippen. Was du offen lässt, ergänzt die Spielleitung. Änderungen gehen ebenfalls per Text („Mach die Haare rot“).
+2. **Welt betreten.** Beim ersten Charakter entsteht eine Region mit Orten, Göttern, Mächten und Figuren. Alle weiteren Charaktere spielen in derselben Welt und treffen auf das, was vorher geschah.
+3. **Was tust du?** Schreib frei. Ist der Ausgang offen, kommt eine Probe mit sichtbarem Schwierigkeitsgrad und Chance. Neue Räume zeichnen sich auf die Karte.
+4. **Kampf** läuft auf derselben Karte: Initiative, Aktion, Bonusaktion, Reaktion, Bewegung, Deckung, Flächenzauber, Konzentration, Zustände, Todesrettungswürfe. Tippen, klicken oder Ideen aufschreiben.
 
-Nicht enthalten: Online-Mehrspieler. Bis zu vier Figuren spielen gemeinsam an einem Gerät.
+12 Klassen, 9 Völker, 96 Zauber, 75 Kreaturen, Stufen 1 bis 10.
 
 ## Starten
 
-`index.html` im Browser öffnen oder `npm start` und dann http://localhost:8080. Freies Spiel mit Claude als Spielleitung funktioniert nur als Artefakt auf claude.ai, weil die Seite dort Claude über das Konto der spielenden Person anspricht.
+`index.html` doppelklicken genügt. Als Claude-Artefakt übernimmt Claude die Spielleitung, und die Charaktere liegen in der Datenbank deines Kontos. Ohne Claude leitet eine einfache, tabellengestützte Spielleitung, und gespeichert wird im Browser.
+
+    npm start     # http://localhost:8080
+    npm test      # Regeln, Texterkennung, Spielablauf, Datenbank
+    node tests/simulation.js 60 magier   # Kämpfe auswürfeln
+    bash tests/balance.sh 60             # dasselbe für alle Klassen
+    node tests/robo.js 20000             # Oberfläche zufällig bespielen, braucht Playwright
 
 ## Aufbau
 
-- `js/rules.js` Würfel, Proben, Aufstieg, Kampf. Ohne DOM
-- `js/data.js` Völker, Klassen, Gegenstände, Gegner, Welten, Rätsel
-- `js/adventures.js` „Die Glocke unter dem Moor“ und der Streifzug-Generator
-- `js/gm.js` Anweisungen an Claude, Prüfung der Antworten, Wortdeutung ohne KI
-- `js/art.js` alle Zeichnungen als SVG
-- `js/app.js` Ablauf und Oberfläche
+| Datei | Aufgabe |
+| --- | --- |
+| `js/kern.js` | Würfel, Zufall, Textsicherheit |
+| `js/daten.js`, `js/monster.js` | Völker, Klassen, Zauber, Ausrüstung, Kreaturen |
+| `js/regeln.js` | Charakterwerte, Proben, Rasten, Aufstieg |
+| `js/kampf.js` | Kampf Schritt für Schritt, samt Gegnerverhalten |
+| `js/karte.js`, `js/kamera.js` | Räume und Weltkarte erzeugen, zeichnen, bewegen |
+| `js/portrait.js` | Gezeichnete Porträts |
+| `js/lesen.js` | Erkennt Charakterzüge und Kampfansagen im Text |
+| `js/spielleiter.js` | Fragen an Claude und Prüfung jeder Antwort |
+| `js/ersatz.js` | Einfache Spielleitung ohne Claude |
+| `js/spiel.js` | Welt, Orte, Figuren, Chronik |
+| `js/datenbank.js` | Speichern im Browser und im Konto |
+| `js/tafeln.js`, `js/app.js`, `css/stil.css` | Oberfläche und Ablauf |
 
-## Tests
+Claude erzählt und schlägt vor. Würfeln, rechnen und buchführen erledigt das Programm; jede Antwort wird gegen feste Listen und Grenzen geprüft, bevor sie das Spiel verändert.
 
-- `npm test` prüft Regeln, Balance (simulierte Kämpfe), Sackgassen in Abenteuern und die Grenzen für KI-Antworten
-- `node tests/durchspielen.js` lässt einen Zufallsspieler im echten Browser durch alle Modi klicken. Braucht Playwright und einen laufenden Server
+## Lizenzhinweise
+
+This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
+
+Die Regeltexte sind übersetzt, gekürzt und für das Einzelspiel angepasst. Kartenblau ist kein Produkt von Wizards of the Coast und wird von dort nicht unterstützt.
+
+Schriften: Jost und Vollkorn, SIL Open Font License (siehe `fonts/`).
